@@ -29,6 +29,8 @@ input[type=range]{flex:1;accent-color:var(--acc);height:32px}
 .lbl{font-size:12px;color:var(--sub);min-width:46px}
 #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:10px;z-index:5}
 #top button{min-height:36px;padding:0 12px;flex:none;background:rgba(27,32,38,.85)}
+#grid{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}
+#panel{gap:8px}
 body.hide #panel{display:none}
 </style>
 </head>
@@ -36,12 +38,19 @@ body.hide #panel{display:none}
 <div id="stage">
   <video id="v" autoplay playsinline muted></video>
   <img id="ov" alt="お手本画像">
+  <svg id="grid" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
   <div id="msg"><b>トレスカメラ</b><span>1. 「画像を選ぶ」でギャラリーの下絵を読み込む<br>2. 「カメラ開始」で紙を映す<br>3. 位置を合わせたら「固定」</span></div>
 </div>
 <div id="top"><button id="hide">UI非表示</button></div>
 <div id="panel">
   <div class="row"><span class="lbl">透明度</span><input id="op" type="range" min="5" max="100" value="50"></div>
   <div class="row"><span class="lbl">大きさ</span><input id="sc" type="range" min="10" max="500" value="100"></div>
+  <div class="row"><span class="lbl">回転</span><input id="rt" type="range" min="-180" max="180" value="0"></div>
+  <div class="row">
+    <button id="gridB">グリッド</button>
+    <button id="flipB">左右反転</button>
+    <button id="rot90">90°回転</button>
+  </div>
   <div class="row">
     <label class="btn">画像を選ぶ<input id="file" type="file" accept="image/*"></label>
     <button id="cam">カメラ開始</button>
@@ -53,14 +62,16 @@ body.hide #panel{display:none}
 (function(){
 var v=document.getElementById('v'),ov=document.getElementById('ov'),msg=document.getElementById('msg'),stage=document.getElementById('stage');
 var op=document.getElementById('op'),sc=document.getElementById('sc'),lockB=document.getElementById('lock'),camB=document.getElementById('cam');
-var st={x:0,y:0,s:1,locked:false};
-function apply(){ov.style.transform='translate(-50%,-50%) translate('+st.x+'px,'+st.y+'px) scale('+st.s+')';sc.value=Math.round(st.s*100)}
+var st={x:0,y:0,s:1,r:0,f:1,locked:false};
+var rt=document.getElementById('rt'),flipB=document.getElementById('flipB'),gridB=document.getElementById('gridB'),gridEl=document.getElementById('grid');
+function norm(r){return((r+180)%360+360)%360-180}
+function apply(){ov.style.transform='translate(-50%,-50%) translate('+st.x+'px,'+st.y+'px) rotate('+st.r+'deg) scale('+(st.s*st.f)+','+st.s+')';sc.value=Math.round(st.s*100);rt.value=Math.round(norm(st.r));flipB.classList.toggle('on',st.f<0)}
 function setMsg(t){msg.innerHTML='<span>'+t+'</span>';msg.style.display='flex'}
 
 document.getElementById('file').addEventListener('change',function(e){
   var f=e.target.files&&e.target.files[0];if(!f)return;
   var r=new FileReader();
-  r.onload=function(){ov.src=r.result;ov.style.display='block';st={x:0,y:0,s:1,locked:false};setLock(false);apply();if(v.srcObject)msg.style.display='none';else setMsg('画像を読み込みました。「カメラ開始」を押してください')};
+  r.onload=function(){ov.src=r.result;ov.style.display='block';st={x:0,y:0,s:1,r:0,f:1,locked:false};setLock(false);apply();if(v.srcObject)msg.style.display='none';else setMsg('画像を読み込みました。「カメラ開始」を押してください')};
   r.readAsDataURL(f);
 });
 op.addEventListener('input',function(){ov.style.opacity=op.value/100});
@@ -69,8 +80,22 @@ sc.addEventListener('input',function(){st.s=sc.value/100;apply()});
 
 function setLock(b){st.locked=b;lockB.classList.toggle('on',b);lockB.textContent=b?'固定中':'固定';stage.style.pointerEvents=b?'none':'auto'}
 lockB.addEventListener('click',function(){setLock(!st.locked)});
-document.getElementById('reset').addEventListener('click',function(){st.x=0;st.y=0;st.s=1;apply()});
+document.getElementById('reset').addEventListener('click',function(){st.x=0;st.y=0;st.s=1;st.r=0;st.f=1;apply()});
 
+rt.addEventListener('input',function(){st.r=+rt.value;apply()});
+document.getElementById('rot90').addEventListener('click',function(){st.r=norm(st.r+90);apply()});
+flipB.addEventListener('click',function(){st.f*=-1;apply()});
+var g=0;
+function drawGrid(){
+  var n=[0,2,3,4][g],h='';
+  for(var i=1;i<n;i++){var q=i*100/n;
+    h+='<line x1="'+q+'" y1="0" x2="'+q+'" y2="100"/><line x1="0" y1="'+q+'" x2="100" y2="'+q+'"/>';}
+  gridEl.innerHTML='<g stroke="#000" stroke-opacity=".55" stroke-width="3" vector-effect="non-scaling-stroke">'+h+'</g><g stroke="#fff" stroke-opacity=".9" stroke-width="1.2" vector-effect="non-scaling-stroke">'+h+'</g>';
+  var ls=gridEl.querySelectorAll('line');for(var k=0;k<ls.length;k++)ls[k].setAttribute('vector-effect','non-scaling-stroke');
+  gridEl.style.display=n?'block':'none';
+  gridB.textContent=n?n+'分割':'グリッド';gridB.classList.toggle('on',!!n);
+}
+gridB.addEventListener('click',function(){g=(g+1)%4;drawGrid()});
 var wl=null;
 function keepAwake(){try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){wl=l}).catch(function(){})}catch(e){}}
 camB.addEventListener('click',function(){
@@ -86,13 +111,14 @@ camB.addEventListener('click',function(){
 var ptrs={},start=null;
 function pts(){return Object.keys(ptrs).map(function(k){return ptrs[k]})}
 function snap(){var p=pts();if(p.length===1){start={t:1,px:p[0].x,py:p[0].y,x:st.x,y:st.y}}
- else if(p.length>=2){var a=p[0],b=p[1];start={t:2,d:Math.hypot(a.x-b.x,a.y-b.y)||1,s:st.s,mx:(a.x+b.x)/2,my:(a.y+b.y)/2,x:st.x,y:st.y}}else start=null}
+ else if(p.length>=2){var a=p[0],b=p[1];start={t:2,d:Math.hypot(a.x-b.x,a.y-b.y)||1,s:st.s,r:st.r,a:Math.atan2(b.y-a.y,b.x-a.x),mx:(a.x+b.x)/2,my:(a.y+b.y)/2,x:st.x,y:st.y}}else start=null}
 stage.addEventListener('pointerdown',function(e){if(st.locked)return;stage.setPointerCapture(e.pointerId);ptrs[e.pointerId]={x:e.clientX,y:e.clientY};snap()});
 stage.addEventListener('pointermove',function(e){
   if(!ptrs[e.pointerId]||!start)return;ptrs[e.pointerId]={x:e.clientX,y:e.clientY};var p=pts();
   if(start.t===1&&p.length===1){st.x=start.x+(p[0].x-start.px);st.y=start.y+(p[0].y-start.py)}
   else if(start.t===2&&p.length>=2){var a=p[0],b=p[1];var d=Math.hypot(a.x-b.x,a.y-b.y)||1;
     st.s=Math.min(5,Math.max(.1,start.s*d/start.d));
+    st.r=start.r+(Math.atan2(b.y-a.y,b.x-a.x)-start.a)*180/Math.PI;
     st.x=start.x+((a.x+b.x)/2-start.mx);st.y=start.y+((a.y+b.y)/2-start.my)}
   apply();
 });
